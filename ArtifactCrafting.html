@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Egg, Inc. Artifact Crafting Planner</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 100%/1.5 system-ui, sans-serif;
+      color: #182536;
+      background: #f2f5f9;
+      --muted: #47586c;
+      --line: #c8d4e2;
+      --accent: #6d3bb5;
+      --target-bg: #eee7ff;
+      --ingredient-bg: #dcf6ee;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    main { max-width: 72rem; margin: 0 auto; padding: clamp(1rem, 4vw, 2.5rem); }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.85rem, 5vw, 3rem); line-height: 1.13; }
+    .controls {
+      margin: 1.5rem 0;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: white;
+    }
+    .control-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+    .display-option { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; }
+    button { font: inherit; color: inherit; }
+    #clear {
+      min-height: 2.75rem;
+      border: 1px solid #8192a7;
+      border-radius: .5rem;
+      background: white;
+      padding: .45rem .75rem;
+    }
+    #clear:enabled, .card { cursor: pointer; }
+    #clear:disabled { opacity: .6; }
+    :focus-visible { outline: 3px solid #174c9c; outline-offset: 3px; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: .75rem;
+      list-style: none;
+      margin: 1rem 0 .5rem;
+      padding: 0;
+    }
+    .legend li { display: inline-flex; align-items: center; gap: .4rem; font-size: .875rem; }
+    .swatch { width: 1rem; height: 1rem; border-radius: .25rem; border: 2px solid var(--line); }
+    #summary { font-weight: 650; }
+    #image-warning { margin-top: .4rem; color: var(--muted); font-size: .875rem; }
+    .catalog-section + .catalog-section { margin-top: 2rem; }
+    h2 { font-size: 1.5rem; margin-bottom: .75rem; }
+    .families { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: .8rem; }
+    .family { background: white; border: 1px solid var(--line); overflow: hidden; }
+    .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .card {
+      position: relative;
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      justify-items: center;
+      align-items: start;
+      min-width: 0;
+      border: 0;
+      padding: .4rem .2rem;
+      background: transparent;
+      text-align: center;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+    .target { background: var(--target-bg); }
+    .ingredient { background: var(--ingredient-bg); }
+    .target.ingredient { background: linear-gradient(135deg, var(--target-bg), var(--ingredient-bg)); }
+    .card:hover { filter: brightness(.97); }
+    .card:not(.target, .ingredient):hover { background: #f9fbfd; }
+    .card:focus-visible { outline-offset: -3px; }
+    .card img { width: 3rem; height: 3rem; max-width: 100%; object-fit: contain; }
+    .card .tier { color: var(--muted); font-size: .75rem; font-weight: 750; }
+    .card .name { font-size: .82rem; }
+    .target-check {
+      position: absolute;
+      inset: .25rem .25rem auto auto;
+      display: grid;
+      place-items: center;
+      width: 1.125rem;
+      height: 1.125rem;
+      border-radius: 50%;
+      background: #f0fdf4;
+      color: #166534;
+      box-shadow: 0 1px 3px #16653433;
+      font: 750 .8rem/1 system-ui, sans-serif;
+      pointer-events: none;
+    }
+    .card:not(.target) .target-check { display: none; }
+    .hide-names .card .name, .hide-tiers .card .tier { display: none; }
+    @media (max-width: 30rem) {
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Artifact Crafting Planner</h1>
+    </header>
+    <section class="controls" aria-label="Crafting plan controls">
+      <div class="control-actions">
+        <button id="clear" type="button" disabled>Clear targets</button>
+        <label class="display-option"><input id="show-names" type="checkbox" autocomplete="off"> Show names</label>
+        <label class="display-option"><input id="show-tiers" type="checkbox" autocomplete="off"> Show tiers</label>
+      </div>
+      <ul class="legend" aria-label="Highlight legend">
+        <li><span class="swatch target" aria-hidden="true"></span> Target</li>
+        <li><span class="swatch ingredient" aria-hidden="true"></span> Ingredient</li>
+        <li><span class="swatch target ingredient" aria-hidden="true"></span> Both</li>
+        <li><span class="swatch" aria-hidden="true"></span> Not needed for these targets</li>
+      </ul>
+      <p id="summary" role="status">No targets selected.</p>
+      <p id="image-warning" hidden>Some icons could not load.</p>
+    </section>
+    <div id="catalog"></div>
+    <noscript>Enable JavaScript to use the planner.</noscript>
+  </main>
+  <script>
+    // Snapshot from wasmegg/_common/eiafx/eiafx-data.json.
+    // Item rows: [id, name, tier, icon basename after "afx_", direct ingredient IDs].
+    const catalog = {
+      Artifacts: [
+        ["Puzzle cube", [
+          ["puzzle-cube-1","Ancient puzzle cube",1,"puzzle_cube_1"],
+          ["puzzle-cube-2","Puzzle cube",2,"puzzle_cube_2",["puzzle-cube-1"]],
+          ["puzzle-cube-3","Mystical puzzle cube",3,"puzzle_cube_3",["puzzle-cube-2","ornate-gusset-1"]],
+          ["puzzle-cube-4","Unsolvable puzzle cube",4,"puzzle_cube_4",["puzzle-cube-3","gold-meteorite-3"]],
+        ]],
+        ["Lunar totem", [
+          ["lunar-totem-1","Basic lunar totem",1,"lunar_totem_1"],
+          ["lunar-totem-2","Lunar totem",2,"lunar_totem_2",["lunar-totem-1"]],
+          ["lunar-totem-3","Powerful lunar totem",3,"lunar_totem_3",["lunar-totem-2"]],
+          ["lunar-totem-4","Eggceptional lunar totem",4,"lunar_totem_4",["lunar-totem-3","solar-titanium-2"]],
+        ]],
+        ["Demeters necklace", [
+          ["demeters-necklace-1","Simple Demeters necklace",1,"demeters_necklace_1"],
+          ["demeters-necklace-2","Jeweled Demeters necklace",2,"demeters_necklace_2",["demeters-necklace-1"]],
+          ["demeters-necklace-3","Pristine Demeters necklace",3,"demeters_necklace_3",["demeters-necklace-2","the-chalice-1"]],
+          ["demeters-necklace-4","Beggspoke Demeters necklace",4,"demeters_necklace_4",["demeters-necklace-3","gold-meteorite-3"]],
+        ]],
+        ["Vial of Martian dust", [
+          ["vial-martian-dust-1","Tiny vial of Martian dust",1,"vial_martian_dust_1"],
+          ["vial-martian-dust-2","Vial of Martian dust",2,"vial_martian_dust_2",["vial-martian-dust-1"]],
+          ["vial-martian-dust-3","Hermetic vial of Martian dust",3,"vial_martian_dust_3",["vial-martian-dust-2","solar-titanium-2"]],
+          ["vial-martian-dust-4","Prime vial of Martian dust",4,"vial_martian_dust_4",["vial-martian-dust-3","tau-ceti-geode-3"]],
+        ]],
+        ["Aurelian brooch", [
+          ["aurelian-brooch-1","Plain Aurelian brooch",1,"aurelian_brooch_1"],
+          ["aurelian-brooch-2","Aurelian brooch",2,"aurelian_brooch_2",["aurelian-brooch-1"]],
+          ["aurelian-brooch-3","Jeweled Aurelian brooch",3,"aurelian_brooch_3",["aurelian-brooch-2","demeters-necklace-3"]],
+          ["aurelian-brooch-4","Eggceptional Aurelian brooch",4,"aurelian_brooch_4",["aurelian-brooch-3","gold-meteorite-3"]],
+        ]],
+        ["Tungsten ankh", [
+          ["tungsten-ankh-1","Crude tungsten ankh",1,"tungsten_ankh_1"],
+          ["tungsten-ankh-2","Tungsten ankh",2,"tungsten_ankh_2",["tungsten-ankh-1"]],
+          ["tungsten-ankh-3","Polished tungsten ankh",3,"tungsten_ankh_3",["tungsten-ankh-2","solar-titanium-2"]],
+          ["tungsten-ankh-4","Brilliant tungsten ankh",4,"tungsten_ankh_4",["tungsten-ankh-3","gold-meteorite-3"]],
+        ]],
+        ["Gusset", [
+          ["ornate-gusset-1","Plain gusset",1,"ornate_gusset_1"],
+          ["ornate-gusset-2","Ornate gusset",2,"ornate_gusset_2",["ornate-gusset-1"]],
+          ["ornate-gusset-3","Distegguished gusset",3,"ornate_gusset_3",["ornate-gusset-2","mercurys-lens-2"]],
+          ["ornate-gusset-4","Jeweled gusset",4,"ornate_gusset_4",["ornate-gusset-3","gold-meteorite-3"]],
+        ]],
+        ["Neodymium medallion", [
+          ["neodymium-medallion-1","Weak neodymium medallion",1,"neo_medallion_1"],
+          ["neodymium-medallion-2","Neodymium medallion",2,"neo_medallion_2",["neodymium-medallion-1"]],
+          ["neodymium-medallion-3","Precise neodymium medallion",3,"neo_medallion_3",["neodymium-medallion-2","tau-ceti-geode-2"]],
+          ["neodymium-medallion-4","Eggceptional neodymium medallion",4,"neo_medallion_4",["neodymium-medallion-3","interstellar-compass-3"]],
+        ]],
+        ["Mercury's lens", [
+          ["mercurys-lens-1","Misaligned Mercury's lens",1,"mercurys_lens_1"],
+          ["mercurys-lens-2","Mercury's lens",2,"mercurys_lens_2",["mercurys-lens-1"]],
+          ["mercurys-lens-3","Precise Mercury's lens",3,"mercurys_lens_3",["mercurys-lens-2","tau-ceti-geode-2"]],
+          ["mercurys-lens-4","Meggnificent Mercury's lens",4,"mercurys_lens_4",["mercurys-lens-3","solar-titanium-3"]],
+        ]],
+        ["Beak of Midas", [
+          ["beak-of-midas-1","Dull beak of Midas",1,"beak_of_midas_1"],
+          ["beak-of-midas-2","Beak of Midas",2,"beak_of_midas_2",["beak-of-midas-1"]],
+          ["beak-of-midas-3","Jeweled beak of Midas",3,"beak_of_midas_3",["beak-of-midas-2","tau-ceti-geode-2"]],
+          ["beak-of-midas-4","Glistening beak of Midas",4,"beak_of_midas_4",["beak-of-midas-3","gold-meteorite-3"]],
+        ]],
+        ["Carved rainstick", [
+          ["carved-rainstick-1","Simple carved rainstick",1,"carved_rainstick_1"],
+          ["carved-rainstick-2","Carved rainstick",2,"carved_rainstick_2",["carved-rainstick-1","ornate-gusset-1"]],
+          ["carved-rainstick-3","Ornate carved rainstick",3,"carved_rainstick_3",["carved-rainstick-2","beak-of-midas-3"]],
+          ["carved-rainstick-4","Meggnificent carved rainstick",4,"carved_rainstick_4",["carved-rainstick-3","tau-ceti-geode-3"]],
+        ]],
+        ["Interstellar compass", [
+          ["interstellar-compass-1","Miscalibrated interstellar compass",1,"interstellar_compass_1"],
+          ["interstellar-compass-2","Interstellar compass",2,"interstellar_compass_2",["interstellar-compass-1"]],
+          ["interstellar-compass-3","Precise interstellar compass",3,"interstellar_compass_3",["interstellar-compass-2","solar-titanium-2"]],
+          ["interstellar-compass-4","Clairvoyant interstellar compass",4,"interstellar_compass_4",["interstellar-compass-3","tau-ceti-geode-3"]],
+        ]],
+        ["The chalice", [
+          ["the-chalice-1","Plain chalice",1,"the_chalice_1"],
+          ["the-chalice-2","Polished chalice",2,"the_chalice_2",["the-chalice-1","gold-meteorite-2"]],
+          ["the-chalice-3","Jeweled chalice",3,"the_chalice_3",["the-chalice-2","tau-ceti-geode-2"]],
+          ["the-chalice-4","Eggceptional chalice",4,"the_chalice_4",["the-chalice-3","beak-of-midas-4"]],
+        ]],
+        ["Phoenix feather", [
+          ["phoenix-feather-1","Tattered phoenix feather",1,"phoenix_feather_1"],
+          ["phoenix-feather-2","Phoenix feather",2,"phoenix_feather_2",["phoenix-feather-1","tau-ceti-geode-2"]],
+          ["phoenix-feather-3","Brilliant phoenix feather",3,"phoenix_feather_3",["phoenix-feather-2","book-of-basan-1"]],
+          ["phoenix-feather-4","Blazing phoenix feather",4,"phoenix_feather_4",["phoenix-feather-3","book-of-basan-3"]],
+        ]],
+        ["Quantum metronome", [
+          ["quantum-metronome-1","Misaligned quantum metronome",1,"quantum_metronome_1"],
+          ["quantum-metronome-2","Adequate quantum metronome",2,"quantum_metronome_2",["quantum-metronome-1","titanium-actuator-1"]],
+          ["quantum-metronome-3","Perfect quantum metronome",3,"quantum_metronome_3",["quantum-metronome-2","mercurys-lens-3"]],
+          ["quantum-metronome-4","Reggference quantum metronome",4,"quantum_metronome_4",["quantum-metronome-3","tau-ceti-geode-3"]],
+        ]],
+        ["Dilithium monocle", [
+          ["dilithium-monocle-1","Dilithium monocle",1,"dilithium_monocle_1"],
+          ["dilithium-monocle-2","Precise dilithium monocle",2,"dilithium_monocle_2",["dilithium-monocle-1","titanium-actuator-1"]],
+          ["dilithium-monocle-3","Eggsacting dilithium monocle",3,"dilithium_monocle_3",["dilithium-monocle-2","solar-titanium-3"]],
+          ["dilithium-monocle-4","Flawless dilithium monocle",4,"dilithium_monocle_4",["dilithium-monocle-3","mercurys-lens-4"]],
+        ]],
+        ["Titanium actuator", [
+          ["titanium-actuator-1","Inconsistent titanium actuator",1,"titanium_actuator_1"],
+          ["titanium-actuator-2","Titanium actuator",2,"titanium_actuator_2",["titanium-actuator-1","solar-titanium-2"]],
+          ["titanium-actuator-3","Precise titanium actuator",3,"titanium_actuator_3",["titanium-actuator-2","solar-titanium-3"]],
+          ["titanium-actuator-4","Reggference titanium actuator",4,"titanium_actuator_4",["titanium-actuator-3","quantum-metronome-4"]],
+        ]],
+        ["Ship in a bottle", [
+          ["ship-in-a-bottle-1","Ship in a bottle",1,"ship_in_a_bottle_1"],
+          ["ship-in-a-bottle-2","Detailed ship in a bottle",2,"ship_in_a_bottle_2",["ship-in-a-bottle-1","demeters-necklace-4"]],
+          ["ship-in-a-bottle-3","Complex ship in a bottle",3,"ship_in_a_bottle_3",["ship-in-a-bottle-2","solar-titanium-3"]],
+          ["ship-in-a-bottle-4","Eggquisite ship in a bottle",4,"ship_in_a_bottle_4",["ship-in-a-bottle-3","book-of-basan-3"]],
+        ]],
+        ["Tachyon deflector", [
+          ["tachyon-deflector-1","Weak tachyon deflector",1,"tachyon_deflector_1"],
+          ["tachyon-deflector-2","Tachyon deflector",2,"tachyon_deflector_2",["tachyon-deflector-1","ship-in-a-bottle-2"]],
+          ["tachyon-deflector-3","Robust tachyon deflector",3,"tachyon_deflector_3",["tachyon-deflector-2","quantum-metronome-4"]],
+          ["tachyon-deflector-4","Eggceptional tachyon deflector",4,"tachyon_deflector_4",["tachyon-deflector-3","ship-in-a-bottle-4"]],
+        ]],
+        ["Book of Basan", [
+          ["book-of-basan-1","Book of Basan",1,"book_of_basan_1"],
+          ["book-of-basan-2","Collectors book of Basan",2,"book_of_basan_2",["book-of-basan-1","gold-meteorite-3"]],
+          ["book-of-basan-3","Fortified book of Basan",3,"book_of_basan_3",["book-of-basan-2","the-chalice-4"]],
+          ["book-of-basan-4","Gilded book of Basan",4,"book_of_basan_4",["book-of-basan-3","light-of-eggendil-4"]],
+        ]],
+        ["Light of Eggendil", [
+          ["light-of-eggendil-1","Dim light of Eggendil",1,"light_eggendil_1"],
+          ["light-of-eggendil-2","Shimmering light of Eggendil",2,"light_eggendil_2",["light-of-eggendil-1","tau-ceti-geode-3"]],
+          ["light-of-eggendil-3","Glowing light of Eggendil",3,"light_eggendil_3",["light-of-eggendil-2","phoenix-feather-3"]],
+          ["light-of-eggendil-4","Brilliant light of Eggendil",4,"light_eggendil_4",["light-of-eggendil-3","phoenix-feather-4"]],
+        ]],
+      ],
+      "Stones and fragments": [
+        ["Lunar stone", [
+          ["lunar-stone-1","Lunar stone fragment",1,"lunar_stone_1"],
+          ["lunar-stone-2","Lunar stone",2,"lunar_stone_2",["lunar-stone-1"]],
+          ["lunar-stone-3","Eggsquisite lunar stone",3,"lunar_stone_3",["lunar-stone-2"]],
+          ["lunar-stone-4","Meggnificent lunar stone",4,"lunar_stone_4",["lunar-stone-3"]],
+        ]],
+        ["Shell stone", [
+          ["shell-stone-1","Shell stone fragment",1,"shell_stone_1"],
+          ["shell-stone-2","Shell stone",2,"shell_stone_2",["shell-stone-1"]],
+          ["shell-stone-3","Eggsquisite shell stone",3,"shell_stone_3",["shell-stone-2"]],
+          ["shell-stone-4","Flawless shell stone",4,"shell_stone_4",["shell-stone-3","dilithium-stone-3"]],
+        ]],
+        ["Tachyon stone", [
+          ["tachyon-stone-1","Tachyon stone fragment",1,"tachyon_stone_1"],
+          ["tachyon-stone-2","Tachyon stone",2,"tachyon_stone_2",["tachyon-stone-1"]],
+          ["tachyon-stone-3","Eggsquisite tachyon stone",3,"tachyon_stone_3",["tachyon-stone-2"]],
+          ["tachyon-stone-4","Brilliant tachyon stone",4,"tachyon_stone_4",["tachyon-stone-3"]],
+        ]],
+        ["Terra stone", [
+          ["terra-stone-1","Terra stone fragment",1,"terra_stone_1"],
+          ["terra-stone-2","Terra stone",2,"terra_stone_2",["terra-stone-1"]],
+          ["terra-stone-3","Rich terra stone",3,"terra_stone_3",["terra-stone-2"]],
+          ["terra-stone-4","Eggceptional terra stone",4,"terra_stone_4",["terra-stone-3"]],
+        ]],
+        ["Soul stone", [
+          ["soul-stone-1","Soul stone fragment",1,"soul_stone_1"],
+          ["soul-stone-2","Soul stone",2,"soul_stone_2",["soul-stone-1"]],
+          ["soul-stone-3","Eggsquisite soul stone",3,"soul_stone_3",["soul-stone-2"]],
+          ["soul-stone-4","Radiant soul stone",4,"soul_stone_4",["soul-stone-3"]],
+        ]],
+        ["Dilithium stone", [
+          ["dilithium-stone-1","Dilithium stone fragment",1,"dilithium_stone_1"],
+          ["dilithium-stone-2","Dilithium stone",2,"dilithium_stone_2",["dilithium-stone-1"]],
+          ["dilithium-stone-3","Eggsquisite dilithium stone",3,"dilithium_stone_3",["dilithium-stone-2"]],
+          ["dilithium-stone-4","Brilliant dilithium stone",4,"dilithium_stone_4",["dilithium-stone-3"]],
+        ]],
+        ["Quantum stone", [
+          ["quantum-stone-1","Quantum stone fragment",1,"quantum_stone_1"],
+          ["quantum-stone-2","Quantum stone",2,"quantum_stone_2",["quantum-stone-1"]],
+          ["quantum-stone-3","Phased quantum stone",3,"quantum_stone_3",["quantum-stone-2"]],
+          ["quantum-stone-4","Meggnificent quantum stone",4,"quantum_stone_4",["quantum-stone-3"]],
+        ]],
+        ["Life stone", [
+          ["life-stone-1","Life stone fragment",1,"life_stone_1"],
+          ["life-stone-2","Life stone",2,"life_stone_2",["life-stone-1"]],
+          ["life-stone-3","Good life stone",3,"life_stone_3",["life-stone-2"]],
+          ["life-stone-4","Eggceptional life stone",4,"life_stone_4",["life-stone-3"]],
+        ]],
+        ["Clarity stone", [
+          ["clarity-stone-1","Clarity stone fragment",1,"clarity_stone_1"],
+          ["clarity-stone-2","Clarity stone",2,"clarity_stone_2",["clarity-stone-1"]],
+          ["clarity-stone-3","Eggsquisite clarity stone",3,"clarity_stone_3",["clarity-stone-2","prophecy-stone-2"]],
+          ["clarity-stone-4","Eggceptional clarity stone",4,"clarity_stone_4",["clarity-stone-3","prophecy-stone-4"]],
+        ]],
+        ["Prophecy stone", [
+          ["prophecy-stone-1","Prophecy stone fragment",1,"prophecy_stone_1"],
+          ["prophecy-stone-2","Prophecy stone",2,"prophecy_stone_2",["prophecy-stone-1"]],
+          ["prophecy-stone-3","Eggsquisite prophecy stone",3,"prophecy_stone_3",["prophecy-stone-2"]],
+          ["prophecy-stone-4","Radiant prophecy stone",4,"prophecy_stone_4",["prophecy-stone-3","soul-stone-4"]],
+        ]],
+      ],
+      "Crafting materials": [
+        ["Gold meteorite", [
+          ["gold-meteorite-1","Tiny gold meteorite",1,"gold_meteorite_1"],
+          ["gold-meteorite-2","Enriched gold meteorite",2,"gold_meteorite_2",["gold-meteorite-1"]],
+          ["gold-meteorite-3","Solid gold meteorite",3,"gold_meteorite_3",["gold-meteorite-2"]],
+        ]],
+        ["Tau Ceti geode", [
+          ["tau-ceti-geode-1","Tau Ceti geode piece",1,"tau_ceti_geode_1"],
+          ["tau-ceti-geode-2","Glimmering Tau Ceti geode",2,"tau_ceti_geode_2",["tau-ceti-geode-1"]],
+          ["tau-ceti-geode-3","Radiant Tau Ceti geode",3,"tau_ceti_geode_3",["tau-ceti-geode-2"]],
+        ]],
+        ["Solar titanium", [
+          ["solar-titanium-1","Solar titanium ore",1,"solar_titanium_1"],
+          ["solar-titanium-2","Solar titanium bar",2,"solar_titanium_2",["solar-titanium-1"]],
+          ["solar-titanium-3","Solar titanium geogon",3,"solar_titanium_3",["solar-titanium-2"]],
+        ]],
+      ],
+    };
+
+    const targets = new Set();
+    const items = new Map();
+    const failedIcons = new Set();
+    const grid = document.getElementById("catalog");
+    const clear = document.getElementById("clear");
+    const showNames = document.getElementById("show-names");
+    const showTiers = document.getElementById("show-tiers");
+    const summary = document.getElementById("summary");
+    const imageWarning = document.getElementById("image-warning");
+    const crossFamilyIngredients = new Set();
+
+    for (const [, rows] of catalog.Artifacts) {
+      const familyIds = new Set(rows.map(([id]) => id));
+      for (const [, , , , dependencies = []] of rows) {
+        for (const id of dependencies) {
+          if (!familyIds.has(id)) crossFamilyIngredients.add(id);
+        }
+      }
+    }
+
+    const artifactSections = [];
+    for (const [category, usedByOtherFamilies] of [
+      ["Artifact families: used by other families", true],
+      ["Artifact families: not used by other families", false],
+    ]) {
+      const families = catalog.Artifacts
+        .filter(([, rows]) => rows.some(([id]) => crossFamilyIngredients.has(id)) === usedByOtherFamilies);
+      artifactSections.push([category, families]);
+    }
+
+    function make(tag, className, text = "") {
+      const element = document.createElement(tag);
+      element.className = className;
+      element.textContent = text;
+      return element;
+    }
+
+    for (const [category, families] of [
+      ...artifactSections,
+      ...Object.entries(catalog).filter(([category]) => category !== "Artifacts"),
+    ]) {
+      const section = make("section", "catalog-section");
+      const familyGrid = make("div", "families");
+      section.append(make("h2", "", category), familyGrid);
+      grid.append(section);
+
+      for (const [, rows] of families) {
+        const familyElement = make("div", "family");
+        const cards = make("div", "cards");
+        familyElement.append(cards);
+        familyGrid.append(familyElement);
+
+        for (const [id, name, tier, icon, dependencies = []] of rows) {
+          const card = make("button", "card");
+          const image = make("img", "");
+          const status = make("span", "");
+          const check = make("span", "target-check", "\u2713");
+          check.setAttribute("aria-hidden", "true");
+          card.type = "button";
+          card.id = id;
+          card.setAttribute("aria-label", `T${tier} ${name}`);
+          card.setAttribute("aria-pressed", "false");
+          status.id = `${id}-status`;
+          status.hidden = true;
+          card.setAttribute("aria-describedby", status.id);
+          image.alt = "";
+          image.loading = "lazy";
+          image.addEventListener("load", () => {
+            image.style.visibility = "";
+            failedIcons.delete(image);
+            imageWarning.hidden = !failedIcons.size;
+          });
+          image.addEventListener("error", () => {
+            image.style.visibility = "hidden";
+            failedIcons.add(image);
+            imageWarning.hidden = false;
+          });
+          const filename = `afx_${icon}.png`;
+          image.src = `artifact-img/${filename}`;
+          card.append(make("span", "tier", `T${tier}`), image, make("span", "name", name), status, check);
+          card.addEventListener("click", () => {
+            if (!targets.delete(id)) targets.add(id);
+            updateHighlights();
+          });
+          cards.append(card);
+          items.set(id, { card, status, dependencies });
+        }
+      }
+    }
+
+    function updateHighlights() {
+      const ingredients = new Set();
+      const pending = [...targets].flatMap(id => items.get(id).dependencies);
+      while (pending.length) {
+        const id = pending.pop();
+        if (ingredients.has(id)) continue;
+        ingredients.add(id);
+        pending.push(...items.get(id).dependencies);
+      }
+
+      for (const [id, { card, status }] of items) {
+        const target = targets.has(id);
+        const ingredient = ingredients.has(id);
+        card.classList.toggle("target", target);
+        card.classList.toggle("ingredient", ingredient);
+        card.setAttribute("aria-pressed", String(target));
+        status.textContent = target && ingredient ? "Target and ingredient" : target ? "Target" : ingredient ? "Ingredient" : "";
+      }
+
+      const kept = new Set([...targets, ...ingredients]).size;
+      summary.textContent = targets.size
+        ? `${targets.size} selected | ${ingredients.size} ingredient tiers | ${items.size - kept} not needed for these targets`
+        : "No targets selected.";
+      clear.disabled = !targets.size;
+    }
+
+    clear.addEventListener("click", () => {
+      targets.clear();
+      updateHighlights();
+    });
+
+    function updateLabelVisibility() {
+      grid.classList.toggle("hide-names", !showNames.checked);
+      grid.classList.toggle("hide-tiers", !showTiers.checked);
+    }
+
+    showNames.addEventListener("change", updateLabelVisibility);
+    showTiers.addEventListener("change", updateLabelVisibility);
+    updateLabelVisibility();
+  </script>
+</body>
+</html>
